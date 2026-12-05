@@ -29,7 +29,9 @@ test-cultura/
 │   ├── get-batch.php       # Serves 5 questions server-side based on quiz config
 │   ├── grade-batch.php     # Grading: local for multiple-choice, Anthropic API for open answers
 │   ├── save-result.php     # Appends a run to the leaderboard (file lock, capped at 500 entries)
-│   └── leaderboard.php     # Returns the top 5 per mode
+│   ├── leaderboard.php     # Returns the top 5 per mode
+│   ├── _run.php            # Quiz state in the PHP session, spending limits
+│   └── _leaderboard.php    # Leaderboard score, ranking and storage cap
 ├── data/
 │   ├── materie.json        # Dataset: 60 subjects × 40 questions
 │   └── manifest.json       # Subject metadata (specificity, difficulty range)
@@ -105,6 +107,17 @@ easy one (difficulty 10).
 `save-result.php` accepts only the player's name: score, average difficulty, level reached
 and configuration are computed from the graded quiz in the session, so a forged request
 cannot put an arbitrary score on the leaderboard. Each quiz can be saved once.
+
+The leaderboard ranks runs by a composite score that also rewards harder questions, more
+specialized subjects and open answers:
+
+```
+lb_score = final_score × (0.5 + avg_difficulty/200 + specificity/200) × bonus / 1.5   (capped at 100)
+bonus    = 1.0 for open answers, 0.8 for multiple choice
+```
+
+`data/leaderboard.json` is capped at 500 runs: the 50 best of each mode are always kept, the
+remaining slots go to the most recent runs, so the top 5 never loses its all-time best.
 
 ## Security notes
 
