@@ -97,10 +97,8 @@ if (!is_array($list)) $list = [];
 
 $list[] = $entry;
 
-// Mantieni solo le ultime 500 voci per non far crescere il file all'infinito
-if (count($list) > 500) {
-    $list = array_slice($list, -500);
-}
+// Tetto alla dimensione del file, senza perdere i migliori risultati
+$list = lb_trim($list);
 
 ftruncate($fp, 0);
 rewind($fp);

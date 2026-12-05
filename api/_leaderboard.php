@@ -11,6 +11,8 @@ if (!defined('ENTRY_POINT')) {
 if (!defined('LEADERBOARD_FILE')) define('LEADERBOARD_FILE', __DIR__ . '/../data/leaderboard.json');
 const LEADERBOARD_MODES = ['adattiva', 'manuale'];
 const LEADERBOARD_TOP = 5;
+const LEADERBOARD_MAX_ENTRIES = 500;   // cap on the stored file
+const LEADERBOARD_KEEP_BEST = 50;      // per mode, never dropped by the cap
 
 /**
  * Composite leaderboard score (0-100).
@@ -54,4 +56,29 @@ function lb_summary(array $list): array {
         $out[$mode] = ['top5' => array_slice($ranked, 0, LEADERBOARD_TOP), 'total' => count($ranked)];
     }
     return $out;
+}
+
+/**
+ * Caps the stored list at LEADERBOARD_MAX_ENTRIES without losing the best
+ * results: the top LEADERBOARD_KEEP_BEST of each mode always stay, the rest
+ * of the room goes to the most recent entries. Original order is preserved.
+ */
+function lb_trim(array $list): array {
+    $list = array_values($list);
+    if (count($list) <= LEADERBOARD_MAX_ENTRIES) return $list;
+
+    $keep = [];
+    foreach (LEADERBOARD_MODES as $mode) {
+        $ranked = [];
+        foreach ($list as $i => $e) {
+            if (is_array($e) && ($e['mode'] ?? '') === $mode) $ranked[$i] = $e + ['lbScore' => lb_score($e)];
+        }
+        uasort($ranked, 'lb_compare');
+        foreach (array_slice(array_keys($ranked), 0, LEADERBOARD_KEEP_BEST) as $i) $keep[$i] = true;
+    }
+    for ($i = count($list) - 1; $i >= 0 && count($keep) < LEADERBOARD_MAX_ENTRIES; $i--) {
+        $keep[$i] = true;
+    }
+    ksort($keep);
+    return array_values(array_intersect_key($list, $keep));
 }

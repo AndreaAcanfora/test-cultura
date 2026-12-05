@@ -204,5 +204,27 @@ check($code === 429, 'oltre il tetto globale → 429');
 check(mock_calls() - $before === 3, 'solo 3 chiamate');
 file_put_contents("$appDir/.config.php", $conf);
 
+section('il tetto della classifica non cancella i migliori');
+$lbFile = "$appDir/data/leaderboard.json";
+$seed = [['nome' => 'Campionessa', 'score' => 100, 'mode' => 'manuale', 'qcount' => 20, 'spec' => 100,
+    'avgDiff' => 90, 'level' => '', 'answerType' => 'open', 'timestamp' => 1]];
+for ($i = 0; $i < 599; $i++) {
+    $seed[] = ['nome' => "Riempitivo $i", 'score' => 10, 'mode' => $i % 2 ? 'manuale' : 'adattiva', 'qcount' => 20,
+        'spec' => 50, 'avgDiff' => 20, 'level' => '', 'answerType' => 'multiple', 'timestamp' => 2 + $i];
+}
+file_put_contents($lbFile, json_encode($seed));
+$c = new Client($base);
+play($c, cfg(), $right);
+[$code, $res] = $c->post('/api/save-result.php', ['nome' => 'Ultima']);
+check($code === 200 && ($res['ok'] ?? false), 'salvataggio ok');
+$stored = json_decode(file_get_contents($lbFile), true);
+check(count($stored) === 500, 'file limitato a 500 voci');
+check(in_array('Campionessa', array_column($stored, 'nome'), true), 'il miglior risultato resta nel file');
+check(end($stored)['nome'] === 'Ultima', "l'ultimo salvataggio è in coda");
+check(($res['leaderboard']['manuale']['top5'][0]['nome'] ?? '') === 'Campionessa', 'la top 5 la mostra ancora');
+check(is_int($res['position'] ?? null), 'posizione del nuovo risultato');
+$lb = json_decode(file_get_contents("$base/api/leaderboard.php"), true);
+check(($lb['manuale']['top5'][0]['nome'] ?? '') === 'Campionessa', 'leaderboard.php la mostra ancora');
+
 echo "$checks controlli, $failures falliti\n";
 exit($failures ? 1 : 0);
