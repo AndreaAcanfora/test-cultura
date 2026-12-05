@@ -9,6 +9,7 @@
 define('ENTRY_POINT', true);
 require_once __DIR__ . '/../.config.php';
 require_once __DIR__ . '/_run.php';
+require_once __DIR__ . '/_leaderboard.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
@@ -72,7 +73,7 @@ $entry = [
 ];
 
 // Lettura/scrittura con lock
-$file = __DIR__ . '/../data/leaderboard.json';
+$file = LEADERBOARD_FILE;
 $dir = dirname($file);
 if (!is_dir($dir)) @mkdir($dir, 0755, true);
 
@@ -111,32 +112,7 @@ fclose($fp);
 $run['saved'] = true;
 run_put($run);
 
-// Calcola lbScore per ogni record e posizione in classifica.
-// Bonus: aperto = 1.0, scelta multipla = 0.8 (anche per record vecchi senza answerType)
-$computeLb = function (&$e) {
-    $score      = isset($e['score']) ? (int)$e['score'] : 0;
-    $avgDiff    = isset($e['avgDiff']) ? (int)$e['avgDiff'] : 0;
-    $spec       = isset($e['spec']) ? (int)$e['spec'] : 50;
-    $aType      = isset($e['answerType']) ? $e['answerType'] : 'multiple';
-    $bonus      = ($aType === 'open') ? 1.0 : 0.8;
-    $multiplier = 0.5 + ($avgDiff / 200.0) + ($spec / 200.0);
-    $lb = ($score * $multiplier * $bonus) / 1.5;
-    $e['lbScore'] = (int)round(max(0, min(100, $lb)));
-};
-foreach ($list as &$e) { $computeLb($e); }
-unset($e);
-$computeLb($entry);
-
-$cmp = function ($a, $b) {
-    $la = isset($a['lbScore']) ? $a['lbScore'] : 0;
-    $lb = isset($b['lbScore']) ? $b['lbScore'] : 0;
-    if ($la !== $lb) return $lb - $la;
-    return $a['timestamp'] - $b['timestamp']; // a parità, prima il più vecchio
-};
-$modeFilter = $mode;
-$sameMode = array_values(array_filter($list, function ($e) use ($modeFilter) { return (isset($e['mode']) ? $e['mode'] : '') === $modeFilter; }));
-usort($sameMode, $cmp);
-
+$sameMode = lb_ranked($list, $mode);
 $position = null;
 foreach ($sameMode as $i => $r) {
     if ($r['timestamp'] === $entry['timestamp'] && $r['nome'] === $entry['nome'] && $r['score'] === $entry['score']) {
@@ -146,18 +122,10 @@ foreach ($sameMode as $i => $r) {
 }
 
 // Restituisce entrambe le classifiche per refresh frontend
-$adattiva = array_values(array_filter($list, function ($e) { return (isset($e['mode']) ? $e['mode'] : '') === 'adattiva'; }));
-$manuale  = array_values(array_filter($list, function ($e) { return (isset($e['mode']) ? $e['mode'] : '') === 'manuale'; }));
-usort($adattiva, $cmp);
-usort($manuale, $cmp);
-
 echo json_encode([
     'ok' => true,
     'mode' => $mode,
     'position' => $position,
     'totalSameMode' => count($sameMode),
-    'leaderboard' => [
-        'adattiva' => ['top5' => array_slice($adattiva, 0, 5), 'total' => count($adattiva)],
-        'manuale'  => ['top5' => array_slice($manuale, 0, 5),  'total' => count($manuale)],
-    ],
+    'leaderboard' => lb_summary($list),
 ], JSON_UNESCAPED_UNICODE);
