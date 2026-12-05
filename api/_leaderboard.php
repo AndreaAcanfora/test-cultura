@@ -82,3 +82,18 @@ function lb_trim(array $list): array {
     ksort($keep);
     return array_values(array_intersect_key($list, $keep));
 }
+
+/**
+ * Reads the stored list under a shared lock: save-result.php truncates and
+ * rewrites the file under an exclusive lock, so an unlocked read could see
+ * it empty or half written.
+ */
+function lb_read(): array {
+    $fp = is_file(LEADERBOARD_FILE) ? @fopen(LEADERBOARD_FILE, 'r') : false;
+    if (!$fp) return [];
+    flock($fp, LOCK_SH);
+    $list = json_decode((string)stream_get_contents($fp), true);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return is_array($list) ? $list : [];
+}
